@@ -1,0 +1,35 @@
+{
+  "name": "corelight",
+  "owner": {
+    "name": "Corelight",
+    "url": "https://github.com/corelight/blast-radius-skills"
+  },
+  "metadata": {
+    "description": "Corelight skills for investigating security signals across network, exposure and endpoint data."
+  },
+  "plugins": [
+    {
+      "name": "blast-radius-skills",
+      "source": "./plugins/blast-radius-skills",
+      "description": "Correlates Corelight network evidence with Tenable exposure data and SentinelOne or CrowdStrike endpoint data to triage an alert, finding or CVE, then sizes the blast radius if it is active. Read-only.",
+      "author": {
+        "name": "Corelight"
+      },
+      "homepage": "https://github.com/corelight/blast-radius-skills",
+      "license": "BSD-3-Clause",
+      "category": "security",
+      "keywords": [
+        "corelight",
+        "zeek",
+        "ndr",
+        "tenable",
+        "sentinelone",
+        "crowdstrike",
+        "blast-radius",
+        "triage",
+        "incident-response",
+        "lateral-movement"
+      ]
+    }
+  ]
+}
