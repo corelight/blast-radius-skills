@@ -16,7 +16,7 @@ compatibility: >
 license: BSD-3-Clause
 metadata:
   author: corelight
-  version: "0.6.0"
+  version: "0.6.1"
   mitre: "TA0008, T1021, T1210"
 ---
 
@@ -206,8 +206,8 @@ usually comes from names and traffic, so treat it as inferred. Say what it rests
    vulnerability on the far end, because an attacker on the host can inherit them. A
    browser counts only where the network or EDR shows it authenticating, because a session it
    holds is otherwise unknown. Say so for management interfaces it reaches. A system reached
-   only by a browser is ranked by its exposure (Tier 3 to 5), with a note that a stored
-   session would make it Tier 2.
+   only by a browser is ranked like any other connection (Tier 1, or 3 to 5), not Tier 2,
+   with a note that a stored session would make it Tier 2.
 4. **Compare the destinations seen by the EDR and by the network.** A destination the
    EDR records but no sensor saw is a **network monitoring gap**: report it, and add it
    to the targets. A destination seen on the network with no matching process event is

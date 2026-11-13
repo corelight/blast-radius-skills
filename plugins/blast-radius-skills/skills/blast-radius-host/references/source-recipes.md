@@ -277,7 +277,7 @@ not the field that holds the value.
 | `smb_mapping` `path` | `file.path` |
 | `smb_files` `name`, `path`, `action` | `file.name`, `file.path`, `unmapped.action` |
 | `dce_rpc` `operation` | `unmapped.operation` |
-| `dhcp` `host_name` | `unmapped.host_name` |
+| `dhcp` `host_name`, `mac`, `assigned_addr` | `unmapped.host_name`, `src_endpoint.mac`, `unmapped.assigned_addr`. `src_endpoint.ip` is not always the client, so match leases on `unmapped.assigned_addr` |
 
 Outbound paths, the equivalent of the Corelight MCP query:
 
@@ -438,8 +438,8 @@ The recipes work with either. Identify the server by its tools:
 | Timestamps | Float epoch ns from `min()`/`max()` | Exact values. With `slices` and `merge`, merged count, min and max columns come back as strings |
 | Long windows | One query; narrow it if it times out | `slices` (2 to 15) with `merge` splits the window and combines group-by results |
 | Alerts | `search_alerts`, `get_alert` | `uam_list_alerts` (`startTime`, `endTime`; `searchText` matches alert names only; keep `first` to about 40, and narrow with `viewType`, such as `ENDPOINT` or `STAR`, as 100 overflowed the client), `uam_get_alert` (includes analyst notes). Neither returns the asset, so tie an alert to a host through telemetry |
-| Site-scoped detection check | None | `s1_api_get` on `/threats` with `siteIds`, `createdAt__gte` and `countOnly`. Run it without the date as a control |
-| Agent record | Inventory tools (no site filter) | `s1_api_get` on `/agents` with `computerName` and `siteIds`: MAC addresses, `infected`, `activeThreats`, and `rangerStatus` (network discovery) |
+| Site-scoped detection check | None | `s1_api_get` on `/threats` with `siteIds`, `createdAt__gte` and `countOnly`, and `computerName__contains` for the host. Run it without the host and date as a control |
+| Agent record | Inventory tools (no site filter) | `s1_api_get` on `/agents` with `computerName` and `siteIds`: MAC addresses, `infected`, `activeThreats`, `rangerStatus` (network discovery) and `allowRemoteShell` (whether the console can open a shell on the host) |
 | Times | Epoch ms; convert with `iso_to_unix_timestamp` | ISO 8601 strings are accepted directly |
 | Large results | Narrow the query | Narrow the query. If a result overflows the client, it is saved to a file in the client's own directories: set `outputFile` to a working directory you may use instead, and still narrow rather than reading a large file |
 | Changes state | No | **Yes:** it has tools that post to the API, change alerts and ingest data. Never call them. `s1_api_get` only reads |
@@ -461,7 +461,8 @@ site.id = '<site_id>' event.category = 'ip' src.ip.address = '<host_ip>'
 | sort -count | limit 1000
 ```
 
-If that is truncated, split it by internal range. Then get process detail per range:
+If that is truncated, add `event.network.direction = 'OUTGOING'` and filter to internal
+ranges, or split it by range. Then get process detail per range:
 
 ```
 site.id = '<site_id>' event.category = 'ip' src.ip.address = '<host_ip>' dst.ip.address matches '^10\\.' dst.port.number != 53
@@ -506,8 +507,9 @@ Traps:
   `src.process.cmdline` for processes such as MCP servers and CLIs, to see which service
   and account they use, with `dst.ip.address != '127.0.0.1'` on connection queries to drop
   loopback rows.
-- **Timestamps.** `min(timestamp)` can return float epoch nanoseconds, such as
-  `1.792849137693e+18`. Convert to UTC before reporting.
+- **Timestamps.** With the Purple AI server, `min(timestamp)` can return float epoch
+  nanoseconds, such as `1.792849137693e+18`. `s1-secops` returns exact values. Convert to
+  UTC before reporting.
 - **Oversized rows.** Scanner command lines can be huge. Avoid grouping `sudo` or scan-heavy
   processes by `src.process.cmdline`.
 - **What a service ran.** `src.process.parent.cmdline contains '<service>'` found events
@@ -515,8 +517,8 @@ Traps:
   Prefer it, and treat an empty name filter as unresolved.
 - **Port 445 attribution stops at the kernel.** On Windows, SMB shows `ntoskrnl.exe` under
   SYSTEM, so the application is unknown.
-- **Inbound attribution.** `endpoint.name = '<name>' event.category = 'ip' src.ip.address != '<host_ip>'`
-  shows the processes accepting connections.
+- **Inbound attribution.** `endpoint.name = '<name>' event.category = 'ip' src.ip.address != '<host_ip>' src.ip.address != '127.0.0.1'`
+  shows the processes accepting connections, without loopback rows.
 - **Empty results are normal for this tool.** Do not retry the same query repeatedly.
   Errors are different; see the two servers above.
 

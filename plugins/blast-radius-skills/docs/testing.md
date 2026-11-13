@@ -26,6 +26,7 @@ yours, and an LLM's results vary between runs.
 | L | `blast-radius-host` | A workstation | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (Purple AI MCP server) | High, driven by credential-holding tools. Found a path only the EDR could see, and a sensor with no view of the segment's internet egress |
 | M | `blast-radius-triage` | Same alert as run K | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (community `s1-secops` MCP server) | Same verdict and exposure status as run K, proven from the scan record |
 | N | `blast-radius-host` | Same workstation as run L | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (community `s1-secops` MCP server) | High, as in run L, with the same EDR-only path and egress gap. Also found credential files on a mapped share, and attributed a recurring sweep to the EDR's network discovery |
+| O | `blast-radius-host` | Same workstation as runs L and N, after run N's fixes | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (community `s1-secops` MCP server) | High, matching run N. Run N's fixes held: no query overflowed, and the detection, DNS and site-scoped checks worked as written |
 
 Runs D to H were interrupted by a usage limit and resumed. Each resumed run kept its time window.
 
@@ -42,13 +43,13 @@ exposure under scanner activity, and a ranking that missed systems a host manage
 
 | Skill | Version tested | Current version |
 |---|---|---|
-| `blast-radius-host` | 0.1.0 (A to C), 0.2.0 (D), 0.3.0 (J), 0.4.0 (L), 0.5.0 (N) | 0.6.0 |
+| `blast-radius-host` | 0.1.0 (A to C), 0.2.0 (D), 0.3.0 (J), 0.4.0 (L), 0.5.0 (N), 0.6.0 (O) | 0.6.1 |
 | `blast-radius-triage` | 0.1.0 (E to H), 0.2.0 (I), 0.3.0 (K), 0.4.0 (M) | 0.4.0 |
 
 Run M's fixes, for `s1-secops` alert searches, long windows and alert grouping, were in the
-recipes for run N. Run N's fixes have not had a run: EDR timestamps, smaller detection and
-alert queries, site-scoped `s1-secops` API checks, more SIEM fields, and rules for systems
-reached only by a browser, internal DNS servers and files on shares. Runs K and L tested the SentinelOne AI SIEM path for the first time. Their fixes are in the current
+recipes for run N, and run N's fixes were tested in run O. Run O's small fixes (DHCP lease
+fields, a host filter for the threat count, loopback and direction filters on EDR queries,
+and a clarified browser-only tier rule) have not had a run. Runs K and L tested the SentinelOne AI SIEM path for the first time. Their fixes are in the current
 versions: a field map and tested queries for Corelight data in SentinelOne AI SIEM, support for both
 SentinelOne MCP servers, sweep probes, egress gaps and several rule clarifications. The field map
 was checked against two ingestion pipelines.
