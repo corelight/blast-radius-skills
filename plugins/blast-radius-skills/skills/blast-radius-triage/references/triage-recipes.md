@@ -71,6 +71,24 @@ it may be the investigation's own tooling. For a callback domain, query `dns` wi
 `query=<domain>`, grouped by `id.orig_h`, to see who looked it up first. If a leading wildcard
 returns nothing, follow the shared recipes' wildcard guidance.
 
+## Network evidence: SentinelOne AI SIEM
+
+Use the field map and traps in the shared recipes' SentinelOne AI SIEM section. All queries
+start with `site.id = '<site_id>' dataSource.name = 'Corelight'`.
+
+- **Open an alert:** group `metadata.log_name = 'suricata_corelight'` for the target and port
+  by `src_endpoint.ip`, `finding_info.title` and `connection_info.uid`, with `min(time)` and
+  `max(time)`. Fetch one full row per `uid` for `unmapped.alert.rule` and
+  `unmapped.payload_printable`, then query `connection_info.uid in (...)` across logs for the
+  session. Group by `metadata.log_provider` to see which sensors logged it.
+- **Search for a CVE:** `metadata.log_name = 'suricata_corelight' finding_info.title contains:anycase 'CVE-YYYY-NNNNN'`,
+  and the vulnerability's common name in the same form. For notices, `metadata.log_name = 'notice'`
+  grouped by `finding_info.title`; remember that notice addresses may be only in `unmapped.src`,
+  `unmapped.dst` or `message`.
+- **Follow-on:** the outbound query from the shared recipes with `src_endpoint.ip = '<target_ip>'`
+  and no `local_resp` filter, over each period. For a callback domain, `metadata.log_name = 'dns'
+  query.hostname contains '<domain>'`, grouped by `src_endpoint.ip`.
+
 ## Exposure: Tenable Hexa AI MCP server
 
 ### From a CVE to plugins and affected assets
@@ -117,16 +135,21 @@ software that the signal targets, using `workbenches_get_asset_vulnerability_det
 
 ## EDR alerts: SentinelOne
 
-`get_alert` with an ID, or `search_alerts` with `filters` as a JSON array and `fields` to limit the
-output, for example `id`, `name`, `severity`, `status`, `detectedAt`, `asset` and `detectionSource`.
+With the official Purple AI MCP server: `get_alert` with an ID, or `search_alerts` with `filters`
+as a JSON array and `fields` to limit the output, for example `id`, `name`, `severity`, `status`,
+`detectedAt`, `asset` and `detectionSource`. With `s1-secops`: `uam_get_alert` with an ID, which
+also returns analyst notes, or `uam_list_alerts` with `startTime`, `endTime` and `searchText`
+(alert names only). Neither returns the asset; find the host through telemetry.
+Read any analyst notes: an earlier verdict is evidence, not a conclusion.
 
 Traps:
 
 - **Alert searches may span all sites.** There is no site field in the common filters, so an
   alert may belong to a site the user did not name, including a demonstration site. Check the
   asset, and ask if it's unclear.
-- **`asset` holds a name and ID, not an IP.** Find its IP in telemetry with
-  `endpoint.name = '<name>' event.category = 'ip'` in `powerquery`.
+- **`asset` usually holds a name and ID.** Find its IP in telemetry with
+  `endpoint.name = '<name>' event.category = 'ip'`. Alerts built from Corelight data, such as
+  STAR rules, use the IP as the asset name instead, so search by both.
 - **An empty fulltext search is not proof.** `alertName` and `assetName` fulltext filters work, but
   run a search you know has results as a control, and use `totalCount`.
 - **Times are epoch milliseconds.** For a `createdAt` `datetime_range`, use a conversion tool if
@@ -136,7 +159,7 @@ Traps:
 
 ### Host behavior around a signal
 
-Use the `powerquery` tool, with the site scope and regex rules from the shared recipes. **The
+Use the PowerQuery tool, with the site scope and regex rules from the shared recipes. **The
 process that was started is `tgt.process.*`.** `src.process.*` is the one that started it, so a
 query on `src.process.name` misses leaf commands such as `curl`.
 

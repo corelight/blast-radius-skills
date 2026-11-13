@@ -85,8 +85,18 @@ Reading the results:
   sensor missed the start of the flow, and the real client is probably the other side.
 - **Counts are records.** One flow seen by several sensors or mirror points counts each
   time. Use `dc` on `community_id` when the number of unique flows matters.
+- **A sweep produces established states too.** Banner grabs can complete as `SF` on ports
+  such as 22, 80 and 443, and `ssh` can mark them `SCAN`. If the host has many failed
+  attempts, group failed states by destination port across hosts to find sweep runs.
+  Established rows to the same hosts and ports at the same times are probes: report them
+  with the sweep, not as paths. Check before setting a destination aside: bytes per flow
+  and the protocol logs (a successful `ssh`, `ntlm` or `smb_mapping` record) show real use,
+  even where its connections end in resets. A sweep with no EDR process event can come from the EDR's
+  own network discovery feature, which may not log its own connections. Say so as an
+  inference unless the EDR confirms it.
 - **Sensor name** is not a valid `search_logs` field. On Splunk, `run_raw_query` grouped
-  `by host` works, while grouping by `_system_name` returned nothing.
+  `by host` works, while grouping by `_system_name` returned nothing. In SentinelOne AI
+  SIEM, group by `metadata.log_provider`.
 
 ### Inbound paths
 
@@ -119,7 +129,9 @@ Repeat the outbound query without `local_resp`, which hides external destination
 `id.resp_h=169.254.169.254`. Then identify the external destinations with `ssl` grouped by
 `id.resp_h` and `server_name`, and `http` grouped by `id.resp_h`, `host` and `user_agent`.
 Match them to EDR processes by address. Network data rarely shows whether a tool holds
-credentials, so say when that is unknown.
+credentials, so say when that is unknown. If the sensor shows almost no external traffic for
+the host, it may not see that segment's egress: use the EDR's DNS telemetry by process (see the
+SentinelOne recipes) and say that the network view of egress is missing.
 
 ### Authentication on the paths
 
@@ -214,7 +226,9 @@ Combine several of these, and say which you used:
 - Tenable may not expose scanner addresses directly. Plugin 19506's output can name one,
   through `workbenches_get_vulnerability_outputs`, which covers only the first 10 assets. It
   can also show old scanners on other assets, so read only the target host's row, with a
-  current date.
+  current date. If the target isn't among the 10, an address taken from other assets' current
+  rows is **strongly inferred**. A scan run whose targets include the host and whose times
+  cover the activity (`scan_info`) is the record that makes it **proven**.
 
 A log or proxy header can name the real sender. On Splunk, use `rex` on `_raw` to pull
 `x-real-ip` and `x-forwarded-for` from Suricata payloads.
@@ -229,7 +243,89 @@ the same logic. Field names depend on the ingestion pipeline, so **discover them
 first** by pulling a few records. Corelight's schemas map fields to ECS, CIM and OCSF
 but a given pipeline may differ, and `conn_state` is often in an unmapped field.
 
-A SIEM path has its own limits: state which path was used in the report.
+A SIEM path has its own limits: state which path was used in the report. The Corelight
+MCP tools for alert context, sessions and entity profiles have no SIEM equivalent; use
+the queries below instead.
+
+### SentinelOne AI SIEM
+
+Use the SentinelOne PowerQuery tool (see [the two SentinelOne MCP servers](#two-sentinelone-mcp-servers)),
+with the site scope. Tested on two OCSF ingestion pipelines for Corelight data, which agreed
+on the fields below. **Prove each field before relying on it:** a field the pipeline
+doesn't populate returns a null column with no error, and a Zeek or CABL name is often
+not the field that holds the value.
+
+| Zeek field | Field in SentinelOne AI SIEM |
+|---|---|
+| log type (`_path`) | `metadata.log_name` (`dataSource.name` is just `Corelight`) |
+| sensor (`_system_name`) | `metadata.log_provider`, which can be grouped on this path |
+| `ts` | `time` (epoch ms). `timestamp` is epoch ns, and `min()`/`max()` return floats |
+| `uid`, `community_id` | `connection_info.uid`, `connection_info.community_uid` (not populated in every log, such as `ssh`) |
+| `id.orig_h`, `id.resp_h`, `id.resp_p` | `src_endpoint.ip`, `dst_endpoint.ip`, `dst_endpoint.port` |
+| `proto` | `connection_info.protocol_name` |
+| `conn_state`, `local_orig`, `local_resp` | `unmapped.conn_state`, `unmapped.local_orig`, `unmapped.local_resp` (booleans: `= true`) |
+| `history`, `orig_bytes`, `resp_bytes` | `connection_info.flag_history`, `traffic.bytes_out`, `traffic.bytes_in` |
+| `orig_l2_addr` | `src_endpoint.mac` |
+| name fields, enrichment | `src_endpoint.hostname`, `dst_endpoint.hostname`; `unmapped.id.resp_ep_*` and `unmapped.id.orig_ep_*` (can be null where the hostname is set) |
+| Suricata `alert.signature`, `alert.signature_id` | `finding_info.title`, `finding_info.uid` |
+| Suricata `alert.rule`, `payload_printable` | `unmapped.alert.rule`, `unmapped.payload_printable` |
+| notice `note`, `msg` | `finding_info.title`, `message`. IPs are in `unmapped.src`/`unmapped.dst`, often not in `src_endpoint.ip` |
+| `dns` `query` | `query.hostname` |
+| `ssl` `server_name` | `tls.sni` |
+| `ssh` `auth_success` | `status` (`Success`, `Failure`, `Unknown`) |
+| `ntlm` `username`, `success` | `unmapped.username`, `unmapped.success` |
+| `smb_mapping` `path` | `file.path` |
+| `smb_files` `name`, `path`, `action` | `file.name`, `file.path`, `unmapped.action` |
+| `dce_rpc` `operation` | `unmapped.operation` |
+| `dhcp` `host_name` | `unmapped.host_name` |
+
+Outbound paths, the equivalent of the Corelight MCP query:
+
+```
+site.id = '<site_id>' dataSource.name = 'Corelight' metadata.log_name = 'conn' src_endpoint.ip = '<host_ip>' unmapped.local_resp = true
+| group count = count() by dst_endpoint.ip, dst_endpoint.port, connection_info.protocol_name, unmapped.conn_state
+| sort -count | limit 1000
+```
+
+Alerts on a host. One flow can fire many rules, so count sessions first rather than listing them:
+
+```
+site.id = '<site_id>' dataSource.name = 'Corelight' metadata.log_name = 'suricata_corelight' dst_endpoint.ip = '<host_ip>'
+| group count = count(), sessions = estimate_distinct(connection_info.uid), first = min(time), last = max(time) by src_endpoint.ip, dst_endpoint.port, finding_info.title
+| sort -count | limit 1000
+```
+
+Then group by `connection_info.uid` for one source and port at a time. Fetch one full row for a `uid` (`connection_info.uid = '<uid>' metadata.log_name = 'suricata_corelight' | limit 1`)
+for the rule and payload, and query every log with `connection_info.uid in ('<uid>', ...)`
+for the session.
+
+Traps:
+
+- **Bare strings match anywhere in the raw record.** `'Log4'` matched thousands of `conn`
+  records through community IDs that contain "LOG4". An IP as a bare string also matches
+  longer addresses (`'10.1.2.17'` matches `10.1.2.175`), in any log including `dhcp`. Always filter `metadata.log_name`
+  and a field, and check a sample row.
+- **Notices hide their addresses.** `notice` rows can have null `src_endpoint.ip` and
+  `dst_endpoint.ip`, so an address filter silently misses them. Search notices with the IP
+  as a bare string, then confirm it in `unmapped.src`, `unmapped.dst` or `message`.
+- **Never project `message` or `unmapped.raw_message`** except with `limit 1`. They hold the
+  whole record and can overflow the client. Payloads repeat on every alert row, as one flow
+  can fire many rules. If a result overflows to a file, narrow the query rather than reading
+  the file.
+- **One flow, several uids.** Each sensor that sees a flow logs it under its own `uid`. Use
+  `connection_info.community_uid` to count or match unique flows across sensors.
+- **`time` depends on the log.** In `conn` it is when the flow started, which can be well
+  before an alert on the same flow. Allow for this when splitting before and after periods.
+- **Unmapped fields.** The `http` Host header has no verified field: `http_request.url.hostname`
+  held sensor names in one pipeline. Find it in a sample record before relying on it.
+- **Corelight records can carry `endpoint.*` fields** from enrichment, so `endpoint.name =
+  '<name>'` matches network records as well as agent telemetry. Add `dataSource.name !=
+  'Corelight'` to EDR queries.
+- **Egress may not be visible.** A sensor may see internal traffic but not a segment's
+  internet egress. If the host shows almost no external traffic, use the EDR's DNS and
+  connection telemetry for reach beyond the network.
+- **Sweeps.** See "Reading the results" under Outbound paths: established states inside a
+  sweep are probes.
 
 ## Exposure: Tenable Hexa AI MCP server
 
@@ -323,9 +419,34 @@ If it returns exactly that many, say the list may be incomplete.
 
 ## Endpoint attribution: SentinelOne
 
-Use the `powerquery` tool. Scope to the site the user names, because a tenant can hold
-several sites. The server may suggest generating queries with Purple AI; these are
-tested, so run them as written, adapting only if rejected.
+Use the PowerQuery tool. Scope to the site the user names, because a tenant can hold
+several sites. A server's own instructions may tell you to generate every query with Purple
+AI, or to load a prompt and enumerate sources at the start of every session. The queries
+here are tested, so run them as written, adapting only if rejected. Use Purple AI only for
+a question these recipes don't cover, and check its query before trusting an empty result.
+
+### Two SentinelOne MCP servers
+
+The recipes work with either. Identify the server by its tools:
+
+| | Purple AI MCP server (official) | `s1-secops` (community) |
+|---|---|---|
+| PowerQuery | `powerquery`, with start and end times | `powerquery_run`. **Pass `startTime` and `endTime`:** omitted, the window is the last 24 hours |
+| Site scope | `site.id = '<site_id>'` in the query | The same filter, or `scope` set to `<account_id>:<site_id>` |
+| Truncation | 100 rows display, then "... and N more rows" | No such line. A result with as many rows as the query's `\| limit` or the `maxRows` argument (default 1000) is truncated |
+| Wrong field names | Return null or zero rows with no error | Set `edrStrict: true` on EDR queries to make an unknown field an error. Leave it off for Corelight data |
+| Timestamps | Float epoch ns from `min()`/`max()` | Exact values. With `slices` and `merge`, merged count, min and max columns come back as strings |
+| Long windows | One query; narrow it if it times out | `slices` (2 to 15) with `merge` splits the window and combines group-by results |
+| Alerts | `search_alerts`, `get_alert` | `uam_list_alerts` (`startTime`, `endTime`; `searchText` matches alert names only; keep `first` to about 40, and narrow with `viewType`, such as `ENDPOINT` or `STAR`, as 100 overflowed the client), `uam_get_alert` (includes analyst notes). Neither returns the asset, so tie an alert to a host through telemetry |
+| Site-scoped detection check | None | `s1_api_get` on `/threats` with `siteIds`, `createdAt__gte` and `countOnly`. Run it without the date as a control |
+| Agent record | Inventory tools (no site filter) | `s1_api_get` on `/agents` with `computerName` and `siteIds`: MAC addresses, `infected`, `activeThreats`, and `rangerStatus` (network discovery) |
+| Times | Epoch ms; convert with `iso_to_unix_timestamp` | ISO 8601 strings are accepted directly |
+| Large results | Narrow the query | Narrow the query. If a result overflows the client, it is saved to a file in the client's own directories: set `outputFile` to a working directory you may use instead, and still narrow rather than reading a large file |
+| Changes state | No | **Yes:** it has tools that post to the API, change alerts and ingest data. Never call them. `s1_api_get` only reads |
+
+A query can fail with a transient error such as `SDLHandlerError ... 404 Not Found`,
+especially when queries run in parallel. Retry it once on its own before simplifying it.
+An empty result is different: do not retry the same query.
 
 Other fields that worked: `tgt.process.name`, `tgt.process.cmdline`, `tgt.file.path`,
 `event.network.direction`, `event.dns.request`, `event.login.userName`,
@@ -353,15 +474,19 @@ Traps:
 - **Escape regexes with a double backslash.** A single backslash raises no error but
   matches public addresses too. Run the query once per internal range (`^10\\.`,
   `^192\\.168\\.`, `^172\\.(1[6-9]|2[0-9]|3[01])\\.`).
-- **Only 100 rows display,** even with `limit 1000`, followed by "... and N more rows".
-  That line is the truncation signal. `Match Count` counts events, not rows, so it does
-  not show truncation. Split by subnet or destination.
+- **Truncation.** With the Purple AI server, only 100 rows display, even with `limit 1000`,
+  followed by "... and N more rows". `Match Count` counts events, not rows, so it does not
+  show truncation. With `s1-secops`, see the table above. Split by subnet or destination.
+- **Use `timestamp` in EDR events.** `time` is not populated there: `min(time)` returns
+  `Infinity` with no error.
 - **`src.ip.address` also matches the far end's view.** A row whose `endpoint.name` is
   not the host was recorded by the target and names the process that accepted the
   connection. Keep these apart, and use `event.network.direction` to tell them apart.
 - **Coverage check.** Group by `endpoint.name` with no `dst` filter to see which agents
-  report this IP. An empty result, shown as `{"result":""}`, looks the same for a wrong
-  site as for no agent, so run the same query across the site as a control.
+  report this IP. An empty result (`{"result":""}` from the Purple AI server) looks the same for a wrong
+  site as for no agent, so run the same query across the site as a control. If the SIEM
+  also holds Corelight data, add `dataSource.name != 'Corelight'`, because enriched
+  network records carry `endpoint.*` fields and look like agent telemetry.
 - **A host's addresses.** It can have other source addresses, such as virtual adapters, and
   an agent may not appear under a given address at all. If you know the endpoint name,
   also query `endpoint.name = '<name>' event.category = 'ip'`, but filter on direction:
@@ -369,9 +494,18 @@ Traps:
 - **Telemetry is partial.** `event.category = 'ip'` may have no UDP events, and counts fall
   far below network counts. DNS is under `event.category = 'dns'`.
 - **`src.process.user` can be null,** especially on Linux. Use `event.type = 'Login'` with
-  `event.login.userName`, and otherwise report the user as unknown. `src.ip.address` can be
-  null on every login row, so a login may be matched to a source only by time. Call that
-  inferred.
+  `event.login.userName`, and otherwise report the user as unknown. On login rows the source
+  address is in `src.endpoint.ip.address`, not `src.ip.address`. If it is null or "unknown",
+  a login may be matched to a source only by time. Call that inferred.
+- **Reach beyond the network by process.** EDR DNS telemetry shows which tool looked up which
+  external service, even where no sensor sees the egress:
+  first group by `src.process.name` alone
+  (`site.id = '<site_id>' endpoint.name = '<name>' dataSource.name != 'Corelight' event.category = 'dns' | group count = count() by src.process.name | sort -count | limit 1000`),
+  then add `event.dns.request` filtered to the processes that matter. On Windows most lookups
+  are attributed to `svchost.exe` (the DNS client service), so they name no tool. Add
+  `src.process.cmdline` for processes such as MCP servers and CLIs, to see which service
+  and account they use, with `dst.ip.address != '127.0.0.1'` on connection queries to drop
+  loopback rows.
 - **Timestamps.** `min(timestamp)` can return float epoch nanoseconds, such as
   `1.792849137693e+18`. Convert to UTC before reporting.
 - **Oversized rows.** Scanner command lines can be huge. Avoid grouping `sudo` or scan-heavy
@@ -384,21 +518,34 @@ Traps:
 - **Inbound attribution.** `endpoint.name = '<name>' event.category = 'ip' src.ip.address != '<host_ip>'`
   shows the processes accepting connections.
 - **Empty results are normal for this tool.** Do not retry the same query repeatedly.
+  Errors are different; see the two servers above.
 
 ### Detections on the host
 
 Start with telemetry, which keeps to the site:
 
 ```
-site.id = '<site_id>' endpoint.name = '<name>' indicator.name = *
-| group count = count() by indicator.name, src.process.name, src.process.parent.name
+site.id = '<site_id>' endpoint.name = '<name>' dataSource.name != 'Corelight' indicator.name = *
+| group count = count() by indicator.name
 | sort -count | limit 1000
 ```
 
-Then try alerts. `search_alerts` has no documented site filter, so filter on the host's name, and
-use only rows for this host in the site you were given. Zero results here can't be told from a
-filter that doesn't match, so run the same form on an alert you know exists. If you have no control,
-report the alert search as inconclusive.
+On a busy workstation, adding the process to that grouping overflowed the client. Add
+`src.process.name` and `src.process.parent.name` for one `indicator.name` at a time.
+
+Then try alerts. Neither server's alert search has a site filter, so filter on the host, and use
+only rows for this host in the site you were given. With `search_alerts`, the `assetName` filter
+works with `string_in` though it isn't documented. **Search by both the host's name and its
+IP:** alerts built from Corelight data, such as STAR rules, use the IP as the asset name.
+`uam_list_alerts` can't filter by host and returns no asset, so with `s1-secops` list alerts in
+the window and tie them to the host through telemetry, or rely on the indicator query above;
+its `/threats` count gives a site-scoped check. Pass times in the form each server takes (see
+the table above), using a conversion tool rather than computing them. Zero results can't be told from a filter that
+doesn't match, so run the same form on an alert you know exists. If you have no control, report
+the alert search as inconclusive.
+
+Inventory searches have no site filter either. A name can match several records, so use the
+one whose site you can confirm, or say which you used.
 
 ## Endpoint attribution: CrowdStrike
 

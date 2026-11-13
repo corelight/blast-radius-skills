@@ -9,13 +9,13 @@ description: >
   CVE and is anyone trying it?". Read-only: recommends actions but never takes them.
 compatibility: >
   Requires at least two of: the Corelight MCP server (or Corelight logs in a SIEM
-  reachable by MCP), the Tenable Hexa AI MCP server, and a SentinelOne or CrowdStrike
-  MCP server. Install with the blast-radius-host skill, which it uses for shared
+  reachable by MCP, such as SentinelOne AI SIEM), the Tenable Hexa AI MCP server, and a
+  SentinelOne (official Purple AI or community s1-secops) or CrowdStrike MCP server. Install with the blast-radius-host skill, which it uses for shared
   recipes and for sizing the blast radius.
 license: BSD-3-Clause
 metadata:
   author: corelight
-  version: "0.3.0"
+  version: "0.4.0"
   mitre: "TA0001, T1190, T1210"
 ---
 
@@ -49,8 +49,9 @@ inferred, never report a truncated result as complete, use real field names, rep
 in UTC, and allow for your own traffic. Read that section now. In addition:
 
 - **State where expected behavior comes from.** See Step 2.
-- **Don't send internal data outside.** If you look anything up on the public web, send
-  only the CVE, product or technique. Never send internal hostnames, addresses, payloads
+- **Don't send internal data outside.** If you look anything up on the public web or with a
+  CVE lookup tool (some MCP servers, including SentinelOne's, have one), send only the CVE,
+  product or technique. Never send internal hostnames, addresses, payloads
   or usernames. Say in the report what you looked up.
 
 ## Inputs
@@ -59,7 +60,9 @@ in UTC, and allow for your own traffic. Read that section now. In addition:
 - **Host** (if there is one): the affected host, as an IP or hostname.
 - **Window** (optional): for an alert or finding, default from 7 days before the signal to
   now. For a CVE with no alert, default the last 30 days, or since disclosure if later.
-  Fix the end time when you start, as results can change while activity continues.
+  Fix the end time when you start, as results can change while activity continues. A window
+  the user gives replaces the default. If they ask for the most recent instance in a window,
+  find it there, then use the default window around it.
 - **Scope** (ask if needed): on a multi-site or multi-tenant EDR or SIEM, ask which site to
   search. Do not guess.
 
@@ -123,6 +126,7 @@ Using network evidence, plus the EDR for EDR alerts:
    inside forwarded logs, so the visible source is a log forwarder. A reverse proxy shows
    itself as the source of its clients' requests, and NAT can double the targets. Some
    notices name the responding server as the source. Trace the payload to whoever first sent it.
+   Report a relay's alerts under the originator's verdict, and name the relay and its role.
 3. **Check for authorized activity.** Vulnerability scanners cause most exploit-attempt
    alerts, on internal and external addresses alike. Confirm it from evidence (see the
    recipes), and state whether it is **proven** by a scan record or **strongly inferred** from
@@ -146,7 +150,8 @@ For each target, using exposure data:
 - **Without a CVE:** find what the signal targets (a service, port or software), then look
   for findings on that port or for that software on this asset.
 
-Then state the exposure status, because no finding does not mean not vulnerable:
+Then state the exposure status, because no finding does not mean not vulnerable. Choose the
+first row that applies:
 
 | What you can show | Exposure status |
 |---|---|
@@ -160,7 +165,9 @@ Then state the exposure status, because no finding does not mean not vulnerable:
 
 Tenable can show that a plugin exists and that a scan authenticated. It generally cannot show
 that a specific plugin ran on a specific host, so do not claim that it did. Software inventory
-can add evidence, but a text match in inventory is not an install.
+can add evidence, but a text match in inventory is not an install. A finding for the same
+software under a different CVE does not set the status for this one, unless the plugin's text
+covers this CVE. Report it as context.
 
 For a CVE with no alert, this step also produces the list of affected hosts. Include hosts
 whose status is unknown.
@@ -168,7 +175,10 @@ whose status is unknown.
 ## Step 5: Did it work?
 
 Search around the signal's time for what Step 2 predicted, and compare with the period before
-it, because a service's normal behavior can look like a match.
+it, because a service's normal behavior can look like a match. Use periods of equal length: for
+a single event, start with a few hours either side, and widen the "after" period to the end of
+the window for slow follow-on such as a callback or a new outbound destination. State the
+periods you used.
 
 - **Network:** new outbound connections from the target, in any established state, plus failed
   attempts to a callback; downloads; new listening services; new lateral connections; DNS for the

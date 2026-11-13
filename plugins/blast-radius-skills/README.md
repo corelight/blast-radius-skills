@@ -48,9 +48,12 @@ Given a host, the skill:
 
 | Capability | Source | Required? |
 |---|---|---|
-| Network evidence | Corelight MCP server, or Corelight logs in a SIEM reachable by MCP | Yes |
+| Network evidence | Corelight MCP server, or Corelight logs in a SIEM reachable by MCP, such as SentinelOne AI SIEM | Yes |
 | Exposure | Tenable Hexa AI MCP server | Recommended: without it, every target's exposure is reported as unknown |
-| Endpoint attribution | SentinelOne or CrowdStrike MCP server | Optional |
+| Endpoint attribution | SentinelOne MCP server (official Purple AI or community `s1-secops`), or CrowdStrike MCP server | Optional |
+
+If your Corelight logs are in SentinelOne AI SIEM, one SentinelOne MCP server provides both
+network evidence and endpoint attribution.
 
 `blast-radius-triage` needs at least two of the three, and reports any question it could
 not answer because a source was missing.
@@ -83,9 +86,17 @@ for license requirements and client setup.
 
 ### EDR MCP servers (optional)
 
-See the SentinelOne and CrowdStrike documentation for their MCP servers. Install them
-at a pinned version and restrict them to read-only permissions where possible. Both
-expose tools that can change state.
+The skills work with either SentinelOne MCP server:
+
+- The official [Purple AI MCP server](https://github.com/Sentinel-One/purple-mcp), which is
+  read-only.
+- The community `s1-secops` MCP server, in SentinelOne's
+  [ai-siem repository](https://github.com/Sentinel-One/ai-siem). It also has tools that change
+  state, so give it a token for a read-only (Viewer) user, or block its write tools in your client.
+
+For CrowdStrike, see its documentation for the Falcon MCP server, which also exposes tools that
+can change state. Install every server at a pinned version, and restrict it to read-only
+permissions where possible.
 
 ## Install
 

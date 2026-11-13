@@ -1,6 +1,6 @@
 {
   "name": "blast-radius-skills",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "description": "Correlates Corelight network evidence with Tenable exposure data and SentinelOne or CrowdStrike endpoint data to triage an alert, finding or CVE, then sizes the blast radius if it is active. Read-only.",
   "author": {
     "name": "Corelight"

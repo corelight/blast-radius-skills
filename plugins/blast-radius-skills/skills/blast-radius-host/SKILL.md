@@ -10,12 +10,13 @@ description: >
   recommends actions but never takes them.
 compatibility: >
   Requires network evidence from the Corelight MCP server (or Corelight logs in a
-  SIEM reachable by MCP). Works best with the Tenable Hexa AI MCP server. Optional:
-  SentinelOne or CrowdStrike MCP servers.
+  SIEM reachable by MCP, such as SentinelOne AI SIEM). Works best with the Tenable Hexa
+  AI MCP server. Optional: a SentinelOne MCP server (the official Purple AI server or the
+  community s1-secops server) or the CrowdStrike MCP server.
 license: BSD-3-Clause
 metadata:
   author: corelight
-  version: "0.4.0"
+  version: "0.6.0"
   mitre: "TA0008, T1021, T1210"
 ---
 
@@ -58,7 +59,9 @@ impact. It is not evidence that the host is compromised, and the report must say
 7. **Report times in UTC.** Some tools return local timestamps, and the offset can change
    within a window. Convert them, and do not relabel a local time as UTC.
 8. **Allow for your own traffic.** This investigation creates traffic and EDR events, and
-   may touch the same systems. Do not report the agent's own tools as findings.
+   may touch the same systems. Do not report the agent's own queries as findings. If you run
+   on the host under investigation, the credentials your own MCP servers hold are still part
+   of its blast radius: report them, and say that they belong to the investigation's tooling.
 
 ## Inputs
 
@@ -77,9 +80,12 @@ call to confirm each source responds. Record the result for the report's
 
 | Capability | Look for | If missing |
 |---|---|---|
-| Network evidence | Corelight MCP `search_logs`; otherwise a SIEM MCP query tool holding Corelight logs | **Stop.** Explain that this skill needs network evidence and how to connect it. |
+| Network evidence | Corelight MCP `search_logs`; otherwise a SIEM MCP query tool holding Corelight logs, such as SentinelOne PowerQuery | **Stop.** Explain that this skill needs network evidence and how to connect it. |
 | Exposure | Tenable Hexa AI MCP `workbenches_*` tools | Continue. Every target's exposure is **unknown**. Do not rank by vulnerability. |
-| Endpoint attribution | SentinelOne `powerquery`; CrowdStrike `falcon_search_ngsiem` | Continue. Process and user are **unknown**. |
+| Endpoint attribution | SentinelOne PowerQuery (`powerquery` in the official Purple AI MCP server, `powerquery_run` in the community `s1-secops` server); CrowdStrike `falcon_search_ngsiem` | Continue. Process and user are **unknown**. |
+
+One SentinelOne server can provide both network evidence and endpoint attribution, if Corelight
+logs are in SentinelOne AI SIEM. Count them as two sources only if each one answers.
 
 A source that errors counts as missing. Say so. Never fill a missing source from
 memory or from general knowledge about the environment.
@@ -136,6 +142,8 @@ Using network evidence:
    suggest credentials or keys, such as `.pem`, `.ppk`, `.kdbx` or password manager
    files. These widen the blast radius with no vulnerability needed. Keep this to a
    bounded sample, report that it is one, and list only what the assessment needs.
+   Files are not ranked targets: report them under the share's host, and name the systems
+   they would open only where the evidence shows it.
 6. **Alerts.** Detections with the host on either end. Aggregate first, then open only
    the ones that matter, because alert rows carry large payloads. Do not treat an alert
    as proof. If one drives the assessment, check its session detail and origin first.
@@ -183,7 +191,8 @@ the rest as **not checked**. Never let them disappear from the report.
 
 **High-value systems** are those whose compromise grants control over others:
 hypervisors and their management, out-of-band controllers, identity systems,
-certificate authorities, network infrastructure and security tooling. A system's role
+certificate authorities, network infrastructure (including internal DNS servers, which can
+redirect other systems' traffic) and security tooling. A system's role
 usually comes from names and traffic, so treat it as inferred. Say what it rests on.
 
 ## Step 4: Attribute connections (if endpoint data is available)
@@ -194,7 +203,11 @@ usually comes from names and traffic, so treat it as inferred. Say what it rests
 2. For the host's connections to internal targets, get the process, parent and user.
 3. Summarize what made the connections: human tools, services, automation or AI
    tooling. Software that holds credentials widens the blast radius even with no
-   vulnerability on the far end, because an attacker on the host can inherit them.
+   vulnerability on the far end, because an attacker on the host can inherit them. A
+   browser counts only where the network or EDR shows it authenticating, because a session it
+   holds is otherwise unknown. Say so for management interfaces it reaches. A system reached
+   only by a browser is ranked by its exposure (Tier 3 to 5), with a note that a stored
+   session would make it Tier 2.
 4. **Compare the destinations seen by the EDR and by the network.** A destination the
    EDR records but no sensor saw is a **network monitoring gap**: report it, and add it
    to the targets. A destination seen on the network with no matching process event is

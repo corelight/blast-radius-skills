@@ -22,6 +22,10 @@ yours, and an LLM's results vary between runs.
 | H | `blast-radius-triage` | CVE with no alert, over 30 days | Corelight, Tenable, SentinelOne | Scanner, proxy and log forwarder identified from evidence, with no blast radius triggered |
 | I | `blast-radius-triage` | Same Tenable finding as run F, after the verdict was split in two | Corelight, Tenable, SentinelOne | No activity seen and known vulnerable, at Medium. The blast radius was offered, not run |
 | J | `blast-radius-host` | A management server that other systems check in to | Corelight, Tenable, SentinelOne | High, driven by 13 managed systems. Alarming indicators traced to a scanner and a package upgrade. The alert search was inconclusive |
+| K | `blast-radius-triage` | Corelight exploit alert on a log indexer, relayed through a log forwarder | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (Purple AI MCP server) | Authorized activity (proven): a scanner probe, with the forwarder identified as a relay. Remote check reached the host, no finding |
+| L | `blast-radius-host` | A workstation | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (Purple AI MCP server) | High, driven by credential-holding tools. Found a path only the EDR could see, and a sensor with no view of the segment's internet egress |
+| M | `blast-radius-triage` | Same alert as run K | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (community `s1-secops` MCP server) | Same verdict and exposure status as run K, proven from the scan record |
+| N | `blast-radius-host` | Same workstation as run L | Corelight logs in SentinelOne AI SIEM, Tenable, SentinelOne EDR (community `s1-secops` MCP server) | High, as in run L, with the same EDR-only path and egress gap. Also found credential files on a mapped share, and attributed a recurring sweep to the EDR's network discovery |
 
 Runs D to H were interrupted by a usage limit and resumed. Each resumed run kept its time window.
 
@@ -38,17 +42,21 @@ exposure under scanner activity, and a ranking that missed systems a host manage
 
 | Skill | Version tested | Current version |
 |---|---|---|
-| `blast-radius-host` | 0.1.0 (A to C), 0.2.0 (D), 0.3.0 (J) | 0.4.0 |
-| `blast-radius-triage` | 0.1.0 (E to H), 0.2.0 (I) | 0.3.0 |
+| `blast-radius-host` | 0.1.0 (A to C), 0.2.0 (D), 0.3.0 (J), 0.4.0 (L), 0.5.0 (N) | 0.6.0 |
+| `blast-radius-triage` | 0.1.0 (E to H), 0.2.0 (I), 0.3.0 (K), 0.4.0 (M) | 0.4.0 |
 
-**The fixes from run J in `blast-radius-host` 0.4.0 have not had a run,** including the new recipes
-for management relationships, reach beyond the network and EDR detections. `blast-radius-triage`
-0.3.0 has small fixes from run I, which have not had a run either.
+Run M's fixes, for `s1-secops` alert searches, long windows and alert grouping, were in the
+recipes for run N. Run N's fixes have not had a run: EDR timestamps, smaller detection and
+alert queries, site-scoped `s1-secops` API checks, more SIEM fields, and rules for systems
+reached only by a browser, internal DNS servers and files on shares. Runs K and L tested the SentinelOne AI SIEM path for the first time. Their fixes are in the current
+versions: a field map and tested queries for Corelight data in SentinelOne AI SIEM, support for both
+SentinelOne MCP servers, sweep probes, egress gaps and several rule clarifications. The field map
+was checked against two ingestion pipelines.
 
 ## Not tested
 
-- **Elastic backend:** all Corelight runs used Splunk, and the recipes record Splunk's behavior.
-- **Corelight logs through a SIEM** instead of the Corelight MCP server.
+- **Elastic backend:** all Corelight MCP runs used Splunk, and the recipes record Splunk's behavior.
+- **Corelight logs through a SIEM other than SentinelOne AI SIEM,** such as CrowdStrike NG-SIEM.
 - **CrowdStrike process attribution on a monitored host:** the query was spot-checked on one cloud
   host, and the `blast-radius-host` run had no agent on its target. Host behavior queries for
   CrowdStrike in `blast-radius-triage` have not been run.
